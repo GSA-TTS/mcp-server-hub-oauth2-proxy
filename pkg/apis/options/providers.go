@@ -92,6 +92,9 @@ type Provider struct {
 	// or providers utilize OIDC configurations.
 	OIDCConfig OIDCOptions `yaml:"oidcConfig,omitempty"`
 
+	// LoginGovConfig authenticates a Login.gov web client with private_key_jwt.
+	LoginGovConfig LoginGovOptions `yaml:"loginGovConfig,omitempty"`
+
 	// ID should be a unique identifier for the provider.
 	// This value is required for all providers.
 	ID string `yaml:"id,omitempty"`
@@ -145,7 +148,17 @@ type Provider struct {
 // and oidc.
 type ProviderType string
 
+// LoginGovOptions contains only Login.gov-specific client authentication options.
+type LoginGovOptions struct {
+	// PrivateKey is an RSA PEM private key; never include it in diagnostics.
+	PrivateKey string `yaml:"privateKey,omitempty"`
+	// AcrValues is the configured Login.gov assurance request, not an assurance guarantee.
+	AcrValues string `yaml:"acrValues,omitempty"`
+}
+
 const (
+	// LoginGovProvider uses maintained OIDC verification and RSA client assertions.
+	LoginGovProvider ProviderType = "login.gov"
 	// ADFSProvider is the provider type for ADFS
 	ADFSProvider ProviderType = "adfs"
 

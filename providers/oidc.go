@@ -82,18 +82,37 @@ func (p *OIDCProvider) Redeem(ctx context.Context, redirectURL, code, codeVerifi
 	if codeVerifier != "" {
 		opts = append(opts, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
 	}
+	return p.exchangeCode(ctx, oidcCodeExchange{
+		redirectURL:  redirectURL,
+		code:         code,
+		clientSecret: clientSecret,
+		authStyle:    oauth2.AuthStyleAutoDetect,
+	}, opts...)
+}
 
+type oidcCodeExchange struct {
+	redirectURL  string
+	code         string
+	clientSecret string
+	authStyle    oauth2.AuthStyle
+}
+
+// exchangeCode keeps token exchange and maintained ID-token verification shared.
+func (p *OIDCProvider) exchangeCode(ctx context.Context, exchange oidcCodeExchange, opts ...oauth2.AuthCodeOption) (*sessions.SessionState, error) {
 	c := oauth2.Config{
 		ClientID:     p.ClientID,
-		ClientSecret: clientSecret,
+		ClientSecret: exchange.clientSecret,
 		Endpoint: oauth2.Endpoint{
-			TokenURL: p.RedeemURL.String(),
+			TokenURL:  p.RedeemURL.String(),
+			AuthStyle: exchange.authStyle,
 		},
-		RedirectURL: redirectURL,
+		RedirectURL: exchange.redirectURL,
 	}
 
-	ctx = oidc.ClientContext(ctx, requests.DefaultHTTPClient)
-	token, err := c.Exchange(ctx, code, opts...)
+	if ctx.Value(oauth2.HTTPClient) == nil {
+		ctx = oidc.ClientContext(ctx, requests.DefaultHTTPClient)
+	}
+	token, err := c.Exchange(ctx, exchange.code, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("token exchange failed: %v", err)
 	}

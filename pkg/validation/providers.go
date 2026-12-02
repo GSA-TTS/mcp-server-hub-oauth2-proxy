@@ -98,6 +98,9 @@ func validateOIDCSigningAlgorithms(provider options.Provider) []string {
 // providerRequiresClientSecret checks if provider requires client secret to be set
 // or it can be omitted in favor of JWT token to authenticate oAuth client
 func providerRequiresClientSecret(provider options.Provider) bool {
+	if provider.Type == options.LoginGovProvider {
+		return false
+	}
 	if provider.Type == "entra-id" && ptr.Deref(provider.MicrosoftEntraIDConfig.FederatedTokenAuth, options.DefaultMicrosoftEntraIDUseFederatedToken) {
 		return false
 	}

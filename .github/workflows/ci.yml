@@ -75,13 +75,13 @@ jobs:
         make test
 
     - name: Generate Coverage Report
-      if: github.event_name == 'push'
+      if: github.event_name == 'push' && github.repository == 'oauth2-proxy/oauth2-proxy'
       run: |
         go install github.com/jandelgado/gcov2lcov@25681830fb515e3d4c117e136b4f049e21efb4d0
         gcov2lcov -infile=c.out -outfile=lcov.info
 
     - name: Upload Coverage Report
-      if: github.event_name == 'push'
+      if: github.event_name == 'push' && github.repository == 'oauth2-proxy/oauth2-proxy'
       uses: qltysh/qlty-action/coverage@c9b09987143d1e4ac955f4803c7bea742102feb5 # v2.4.0
       with:
         oidc: true
