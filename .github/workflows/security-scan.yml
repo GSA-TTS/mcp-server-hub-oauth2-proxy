@@ -53,12 +53,12 @@ jobs:
     - name: Build image
       run: |
         args=(REGISTRY=local REPOSITORY=oauth2-proxy VERSION=scan)
+        target=build-docker-local
         if [ "${{ matrix.flavour }}" = "alpine" ]; then
-          # Read the image from the Makefile so the scan always matches what we ship.
-          alpine_image=$(sed -n 's/^DOCKER_BUILD_RUNTIME_IMAGE_ALPINE *?= *//p' Makefile)
-          args+=("DOCKER_BUILD_RUNTIME_IMAGE=${alpine_image}")
+          # Use the same pinned base and patched stage as Alpine release builds.
+          target=build-docker-local-alpine
         fi
-        make build-docker-local "${args[@]}"
+        make "${target}" "${args[@]}"
 
     - name: Run Trivy vulnerability scanner
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
