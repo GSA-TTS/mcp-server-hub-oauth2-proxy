@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -22,6 +23,9 @@ type ProviderVerifier interface {
 
 // ProviderVerifierOptions allows you to configure a ProviderVerifier
 type ProviderVerifierOptions struct {
+	// HTTPClient optionally bounds discovery and remote JWKS requests without
+	// changing the default client used by existing providers.
+	HTTPClient *http.Client
 	// AudienceClaim allows to define any claim that is verified against the client id
 	// By default `aud` claim is used for verification.
 	AudienceClaims []string
@@ -127,7 +131,11 @@ func NewProviderVerifier(ctx context.Context, opts ProviderVerifierOptions) (Pro
 type verifierBuilder func(*oidc.Config) *oidc.IDTokenVerifier
 
 func getVerifierBuilder(ctx context.Context, opts ProviderVerifierOptions) (verifierBuilder, DiscoveryProvider, error) {
-	ctx = oidc.ClientContext(ctx, requests.DefaultHTTPClient)
+	client := requests.DefaultHTTPClient
+	if opts.HTTPClient != nil {
+		client = opts.HTTPClient
+	}
+	ctx = oidc.ClientContext(ctx, client)
 
 	if opts.SkipDiscovery {
 		var keySet oidc.KeySet

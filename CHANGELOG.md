@@ -8,6 +8,8 @@
 
 ## Changes since v7.15.6
 
+- Add a GSA-fork Login.gov provider with RSA `private_key_jwt` client authentication, maintained OIDC verification, per-session nonce checks, verified userinfo identity binding, and bounded discovery/JWKS requests. Refresh exchanges are disabled; expired sessions require fresh authorization.
+
 # V7.15.6
 
 ## Release Highlights

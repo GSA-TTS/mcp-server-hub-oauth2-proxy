@@ -4,7 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -15,11 +20,14 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
@@ -740,6 +748,249 @@ func TestOAuthCallbackSessionErrorStatus(t *testing.T) {
 			assert.Equal(t, tc.expected, rw.Code)
 		})
 	}
+}
+
+func loginGovCallbackFixture(t *testing.T, mutate func(map[string]interface{}), verified bool) (*OAuthProxy, *http.Request) {
+	t.Helper()
+	fixture, err := NewPassAccessTokenTest(PassAccessTokenTestOptions{})
+	require.NoError(t, err)
+	t.Cleanup(fixture.Close)
+	p, key := loginGovCallbackProvider(t)
+	issuer := "https://idp.int.identitysandbox.gov"
+	fixture.proxy.provider = p
+	fixture.proxy.Validator = func(email string) bool { return email == "callback@example.com" }
+	csrf, err := cookies.NewCSRF(fixture.proxy.CookieOptions, "")
+	require.NoError(t, err)
+	claims := map[string]interface{}{
+		"iss": issuer, "aud": "callback-client", "sub": "callback-subject",
+		"exp": time.Now().Add(time.Minute).Unix(), "nonce": csrf.HashOIDCNonce(),
+	}
+	if mutate != nil {
+		mutate(claims)
+	}
+	if claims["invalid_signature"] == true {
+		delete(claims, "invalid_signature")
+		key, err = rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+	}
+	algorithm := jose.RS256
+	if claims["invalid_algorithm"] == true {
+		delete(claims, "invalid_algorithm")
+		algorithm = jose.RS512
+	}
+	missingVerification := claims["missing_verification"] == true
+	delete(claims, "missing_verification")
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: algorithm, Key: key}, nil)
+	require.NoError(t, err)
+	raw, err := jwt.Signed(signer).Claims(claims).Serialize()
+	require.NoError(t, err)
+	server := loginGovCallbackServer(t, raw, issuer, verified, missingVerification)
+	p.RedeemURL, err = url.Parse(server.URL + "/token")
+	require.NoError(t, err)
+	p.ProfileURL, err = url.Parse(server.URL + "/userinfo")
+	require.NoError(t, err)
+	return fixture.proxy, loginGovCallbackRequest(t, csrf)
+}
+
+func loginGovCallbackProvider(t *testing.T) (*providers.LoginGovProvider, *rsa.PrivateKey) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	issuer := "https://idp.int.identitysandbox.gov"
+	endpoint := func(path string) *url.URL {
+		u, err := url.Parse(issuer + path)
+		require.NoError(t, err)
+		return u
+	}
+	p, err := providers.NewLoginGovProvider(&providers.ProviderData{
+		ClientID:   "callback-client",
+		LoginURL:   endpoint("/openid_connect/authorize"),
+		RedeemURL:  endpoint("/api/openid_connect/token"),
+		ProfileURL: endpoint("/api/openid_connect/userinfo"),
+		Scope:      "openid email",
+	}, options.Provider{
+		OIDCConfig: options.OIDCOptions{IssuerURL: issuer},
+		LoginGovConfig: options.LoginGovOptions{PrivateKey: string(pem.EncodeToMemory(&pem.Block{
+			Type:  "RSA PRIVATE KEY",
+			Bytes: x509.MarshalPKCS1PrivateKey(key),
+		}))},
+	})
+	require.NoError(t, err)
+	p.Verifier = oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}},
+		&oidc.Config{ClientID: "callback-client", SupportedSigningAlgs: []string{"RS256"}})
+	return p, key
+}
+
+func loginGovCallbackRequest(t *testing.T, csrf cookies.CSRF) *http.Request {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/oauth2/callback?code=callback-code&state="+encodeState(csrf.HashOAuthState(), "/", false), nil)
+	req = middlewareapi.AddRequestScope(req, &middlewareapi.RequestScope{})
+	csrfCookie, err := csrf.SetCookie(httptest.NewRecorder(), req)
+	require.NoError(t, err)
+	req.AddCookie(csrfCookie)
+	return req
+}
+
+func loginGovCallbackServer(t *testing.T, raw, issuer string, verified, missingVerification bool) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var response interface{}
+		switch r.URL.Path {
+		case "/token":
+			response = map[string]interface{}{"access_token": "callback-access", "token_type": "Bearer", "expires_in": 60, "id_token": raw}
+		case "/userinfo":
+			profile := map[string]interface{}{"iss": issuer, "sub": "callback-subject", "email": "callback@example.com"}
+			if !missingVerification {
+				profile["email_verified"] = verified
+			}
+			response = profile
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestLoginGovHTTPCallbackRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		mutate   func(map[string]interface{})
+		verified bool
+		accepted bool
+	}{
+		{name: "valid", verified: true, accepted: true},
+		{name: "issuer", verified: true, mutate: func(c map[string]interface{}) { c["iss"] = "https://wrong.example" }},
+		{name: "audience", verified: true, mutate: func(c map[string]interface{}) { c["aud"] = "wrong-client" }},
+		{name: "signature", verified: true, mutate: func(c map[string]interface{}) { c["invalid_signature"] = true }},
+		{name: "algorithm", verified: true, mutate: func(c map[string]interface{}) { c["invalid_algorithm"] = true }},
+		{name: "missing email verification", verified: true, mutate: func(c map[string]interface{}) { c["missing_verification"] = true }},
+		{name: "nonce", verified: true, mutate: func(c map[string]interface{}) { c["nonce"] = "wrong-nonce" }},
+		{name: "expired", verified: true, mutate: func(c map[string]interface{}) { c["exp"] = time.Now().Add(-time.Minute).Unix() }},
+		{name: "unverified email"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy, req := loginGovCallbackFixture(t, tc.mutate, tc.verified)
+			rw := httptest.NewRecorder()
+			proxy.OAuthCallback(rw, req)
+			if tc.accepted {
+				require.Equal(t, http.StatusFound, rw.Code)
+			} else {
+				require.GreaterOrEqual(t, rw.Code, 400)
+			}
+			saved := false
+			for _, cookie := range rw.Result().Cookies() {
+				if cookie.Name == proxy.CookieOptions.Name && cookie.Value != "" && cookie.MaxAge >= 0 {
+					saved = true
+				}
+			}
+			require.Equal(t, tc.accepted, saved, "callback must save a session only after successful verification")
+		})
+	}
+}
+
+func TestLoginGovConcurrentHTTPCallbacks(t *testing.T) {
+	proxy, first := loginGovCallbackFixture(t, nil, true)
+	_, second := loginGovCallbackFixture(t, nil, true)
+	// Share the first provider/proxy: a token bound to first's nonce must never
+	// validate against the second request's independent CSRF cookie.
+	var wg sync.WaitGroup
+	for _, tc := range []struct {
+		req      *http.Request
+		expected int
+	}{
+		{req: first, expected: http.StatusFound},
+		{req: second, expected: http.StatusForbidden},
+	} {
+		wg.Add(1)
+		go func(req *http.Request, expected int) {
+			defer wg.Done()
+			rw := httptest.NewRecorder()
+			proxy.OAuthCallback(rw, req)
+			if rw.Code != expected {
+				t.Errorf("callback status = %d, want %d", rw.Code, expected)
+			}
+		}(tc.req, tc.expected)
+	}
+	wg.Wait()
+}
+
+func TestLoginGovTwoSuccessfulConcurrentHTTPCallbacks(t *testing.T) {
+	proxy, first := loginGovCallbackFixture(t, nil, true)
+	other, second := loginGovCallbackFixture(t, nil, true)
+	p := proxy.provider.(*providers.LoginGovProvider)
+	otherProvider := other.provider.(*providers.LoginGovProvider)
+	// Each fixture has a separately signed token. Trust both test keys through
+	// their maintained verifiers while sharing a single provider and proxy.
+	p.Verifier = loginGovCallbackVerifiers{first: p.Verifier, second: otherProvider.Verifier}
+	firstURL, secondURL := p.RedeemURL.String(), otherProvider.RedeemURL.String()
+	second.URL.RawQuery = strings.Replace(second.URL.RawQuery, "callback-code", "second-code", 1)
+	server := loginGovConcurrentTokenRouter(t, firstURL, secondURL)
+	defer server.Close()
+	var err error
+	p.RedeemURL, err = url.Parse(server.URL)
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	for _, req := range []*http.Request{first, second} {
+		wg.Add(1)
+		go func(req *http.Request) {
+			defer wg.Done()
+			rw := httptest.NewRecorder()
+			proxy.OAuthCallback(rw, req)
+			if rw.Code != http.StatusFound {
+				t.Errorf("valid concurrent callback status = %d", rw.Code)
+			}
+		}(req)
+	}
+	wg.Wait()
+}
+
+func loginGovConcurrentTokenRouter(t *testing.T, firstURL, secondURL string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		target := firstURL
+		if r.Form.Get("code") == "second-code" {
+			target = secondURL
+		}
+		resp, err := http.PostForm(target, r.Form)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "test endpoint failed", http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		if _, err := io.Copy(w, resp.Body); err != nil {
+			t.Error(err)
+		}
+	}))
+	return server
+}
+
+// This test-only composition uses real verifiers for independently signed
+// fixtures. It is not a production issuer/audience fallback.
+type loginGovCallbackVerifiers struct {
+	first  internaloidc.IDTokenVerifier
+	second internaloidc.IDTokenVerifier
+}
+
+func (v loginGovCallbackVerifiers) Verify(ctx context.Context, raw string) (*oidc.IDToken, error) {
+	token, err := v.first.Verify(ctx, raw)
+	if err == nil {
+		return token, nil
+	}
+	return v.second.Verify(ctx, raw)
 }
 
 // getEndpointWithCookie makes a requests againt the oauthproxy with passed requestPath

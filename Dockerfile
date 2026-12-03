@@ -5,6 +5,8 @@
 ARG BUILD_IMAGE=placeholder
 # Argument for setting the runtime image
 ARG RUNTIME_IMAGE=placeholder
+# Select the patched Alpine stage explicitly; other runtimes remain unchanged.
+ARG RUNTIME_STAGE=runtime-base
 # Argument for setting the oauth2-proxy build version
 ARG VERSION
 
@@ -50,8 +52,23 @@ RUN case ${TARGETPLATFORM} in \
 
 # Reload runtime image
 ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE} AS runtime-base
+
+# Exact stable-branch fixes for the BusyBox/OpenSSL/zlib scan findings.
+# Keep APK signature verification enabled and use HTTPS repository transport.
+FROM runtime-base AS alpine-runtime
+RUN apk --no-cache --repositories-file /dev/null \
+    --repository https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
+    add --upgrade \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0 \
+    zlib=1.4-r0
+
 # Copy binary to runtime image
-FROM ${RUNTIME_IMAGE}
+FROM ${RUNTIME_STAGE} AS runtime
 # Reload version
 ARG VERSION
 

@@ -2,14 +2,101 @@ package oidc
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
 
+	coreoidc "github.com/coreos/go-oidc/v3/oidc"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/oauth2-proxy/mockoidc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/require"
 )
+
+func TestDiscoveryUsesBoundedClient(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	client := &http.Client{Timeout: 50 * time.Millisecond}
+	ctx := coreoidc.ClientContext(context.Background(), client)
+	_, err := NewProvider(ctx, server.URL, false)
+	require.Error(t, err)
+}
+
+func TestDiscoveryRejectsRedirectWithSuppliedClient(t *testing.T) {
+	var followed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirected" {
+			followed.Store(true)
+		}
+		http.Redirect(w, r, "/redirected", http.StatusFound)
+	}))
+	defer server.Close()
+	client := &http.Client{
+		Timeout:       time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	ctx := coreoidc.ClientContext(context.Background(), client)
+	_, err := NewProvider(ctx, server.URL, false)
+	require.Error(t, err)
+	require.False(t, followed.Load())
+}
+
+func TestVerifierRetainsSuppliedJWKSClient(t *testing.T) {
+	var followed atomic.Bool
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path == "/redirected" {
+			followed.Store(true)
+		}
+		http.Redirect(w, r, "/redirected", http.StatusFound)
+	}))
+	defer server.Close()
+	client := &http.Client{
+		Timeout:       time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	pv, err := NewProviderVerifier(context.Background(), ProviderVerifierOptions{
+		HTTPClient:           client,
+		IssuerURL:            "https://issuer.example",
+		ClientID:             "client",
+		AudienceClaims:       []string{"aud"},
+		JWKsURL:              server.URL,
+		SkipDiscovery:        true,
+		SupportedSigningAlgs: []string{"RS256"},
+	})
+	require.NoError(t, err)
+	// A structurally valid RS256 JWT forces a remote signing-key lookup.
+	_, err = pv.Verifier().Verify(context.Background(), jwksLookupTestToken(t))
+	require.Error(t, err)
+	require.False(t, followed.Load())
+	require.Greater(t, requests.Load(), int32(0), "verification must exercise remote JWKS lookup")
+}
+
+func jwksLookupTestToken(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	require.NoError(t, err)
+	raw, err := jwt.Signed(signer).Claims(jwt.Claims{
+		Issuer:   "https://issuer.example",
+		Audience: jwt.Audience{"client"},
+		Expiry:   jwt.NewNumericDate(time.Now().Add(time.Minute)),
+	}).Serialize()
+	require.NoError(t, err)
+	return raw
+}
 
 var _ = Describe("Provider", func() {
 	type newProviderTableInput struct {

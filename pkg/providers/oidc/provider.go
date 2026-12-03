@@ -2,11 +2,16 @@ package oidc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/logger"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/requests"
+	"golang.org/x/oauth2"
 )
 
 // providerJSON represents the information we need from an OIDC discovery
@@ -56,7 +61,7 @@ func NewProvider(ctx context.Context, issuerURL string, skipIssuerVerification b
 
 	var p providerJSON
 	requestURL := strings.TrimSuffix(issuerURL, "/") + "/.well-known/openid-configuration"
-	if err := requests.New(requestURL).WithContext(ctx).Do().UnmarshalInto(&p); err != nil {
+	if err := discoverProvider(ctx, requestURL, &p); err != nil {
 		return nil, fmt.Errorf("failed to discover OIDC configuration: %v", err)
 	}
 
@@ -72,6 +77,34 @@ func NewProvider(ctx context.Context, issuerURL string, skipIssuerVerification b
 		codeChallengeAlgs:    p.CodeChallengeAlgs,
 		supportedSigningAlgs: p.SupportedSigningAlgs,
 	}, nil
+}
+
+func discoverProvider(ctx context.Context, requestURL string, p *providerJSON) error {
+	client, custom := ctx.Value(oauth2.HTTPClient).(*http.Client)
+	if !custom || client == requests.DefaultHTTPClient {
+		return requests.New(requestURL).WithContext(ctx).Do().UnmarshalInto(p)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return errors.New("invalid OIDC discovery request")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return errors.New("OIDC discovery request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New("OIDC discovery returned an unsuccessful status")
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20))
+	if err := decoder.Decode(p); err != nil {
+		return errors.New("invalid OIDC discovery response")
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return errors.New("OIDC discovery response contains trailing data")
+	}
+	return nil
 }
 
 // discoveryProvider holds the discovered endpoints

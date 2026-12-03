@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
@@ -33,6 +34,13 @@ type Provider interface {
 }
 
 func NewProvider(providerConfig options.Provider) (Provider, error) {
+	if providerConfig.Type == options.LoginGovProvider {
+		var err error
+		providerConfig, err = prepareLoginGovConfig(providerConfig)
+		if err != nil {
+			return nil, err
+		}
+	}
 	providerData, err := newProviderDataFromConfig(providerConfig)
 	if err != nil {
 		return nil, fmt.Errorf("could not create provider data: %v", err)
@@ -68,6 +76,8 @@ func NewProvider(providerConfig options.Provider) (Provider, error) {
 		return NewNextcloudProvider(providerData), nil
 	case options.OIDCProvider:
 		return NewOIDCProvider(providerData, providerConfig.OIDCConfig), nil
+	case options.LoginGovProvider:
+		return NewLoginGovProvider(providerData, providerConfig)
 	case options.SourceHutProvider:
 		return NewSourceHutProvider(providerData), nil
 	default:
@@ -91,7 +101,12 @@ func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, 
 	}
 
 	if needsVerifier {
+		var verifierClient *http.Client
+		if providerConfig.Type == options.LoginGovProvider {
+			verifierClient = loginGovHTTPClient()
+		}
 		pv, err := internaloidc.NewProviderVerifier(context.TODO(), internaloidc.ProviderVerifierOptions{
+			HTTPClient:             verifierClient,
 			AudienceClaims:         providerConfig.OIDCConfig.AudienceClaims,
 			ClientID:               providerConfig.ClientID,
 			ExtraAudiences:         providerConfig.OIDCConfig.ExtraAudiences,
@@ -110,6 +125,9 @@ func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, 
 		if pv.DiscoveryEnabled() {
 			// Use the discovered values rather than any specified values
 			endpoints := pv.Provider().Endpoints()
+			if providerConfig.Type == options.LoginGovProvider && endpoints.JWKsURL != providerConfig.OIDCConfig.IssuerURL+"/api/openid_connect/certs" {
+				return nil, errors.New("login.gov discovery returned an unexpected signing JWKS URL")
+			}
 			pkce := pv.Provider().PKCE()
 			providerConfig.LoginURL = endpoints.AuthURL
 			providerConfig.RedeemURL = endpoints.TokenURL
@@ -191,7 +209,7 @@ func providerRequiresOIDCProviderVerifier(providerType options.ProviderType) (bo
 		options.GoogleProvider, options.KeycloakProvider, options.LinkedInProvider,
 		options.NextCloudProvider, options.SourceHutProvider:
 		return false, nil
-	case options.OIDCProvider, options.ADFSProvider, options.AzureProvider, options.CidaasProvider,
+	case options.LoginGovProvider, options.OIDCProvider, options.ADFSProvider, options.AzureProvider, options.CidaasProvider,
 		options.GitLabProvider, options.KeycloakOIDCProvider, options.MicrosoftEntraIDProvider:
 		return true, nil
 	default:
