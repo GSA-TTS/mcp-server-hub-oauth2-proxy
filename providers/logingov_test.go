@@ -31,7 +31,7 @@ func loginGovTestProvider(t *testing.T) (*LoginGovProvider, *rsa.PrivateKey) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	issuer := "https://idp.int.identitysandbox.gov"
+	issuer := "https://idp.int.identitysandbox.gov/"
 	config, err := prepareLoginGovConfig(options.Provider{
 		ClientID:   "test-client",
 		Type:       options.LoginGovProvider,
@@ -44,11 +44,11 @@ func loginGovTestProvider(t *testing.T) (*LoginGovProvider, *rsa.PrivateKey) {
 		},
 	})
 	require.NoError(t, err)
-	login, err := url.Parse(issuer + "/openid_connect/authorize")
+	login, err := url.Parse(strings.TrimSuffix(issuer, "/") + "/openid_connect/authorize")
 	require.NoError(t, err)
-	token, err := url.Parse(issuer + "/api/openid_connect/token")
+	token, err := url.Parse(strings.TrimSuffix(issuer, "/") + "/api/openid_connect/token")
 	require.NoError(t, err)
-	profile, err := url.Parse(issuer + "/api/openid_connect/userinfo")
+	profile, err := url.Parse(strings.TrimSuffix(issuer, "/") + "/api/openid_connect/userinfo")
 	require.NoError(t, err)
 	p, err := NewLoginGovProvider(&ProviderData{
 		ClientID:   config.ClientID,
@@ -126,10 +126,10 @@ func TestLoginGovUserInfoVerification(t *testing.T) {
 		body  string
 		valid bool
 	}{
-		{name: "verified", body: `{"iss":"https://idp.int.identitysandbox.gov","sub":"subject","email":" USER@EXAMPLE.COM ","email_verified":true}`, valid: true},
-		{name: "missing verification", body: `{"iss":"https://idp.int.identitysandbox.gov","sub":"subject","email":"user@example.com"}`},
-		{name: "false verification", body: `{"iss":"https://idp.int.identitysandbox.gov","sub":"subject","email":"user@example.com","email_verified":false}`},
-		{name: "subject mismatch", body: `{"iss":"https://idp.int.identitysandbox.gov","sub":"other","email":"user@example.com","email_verified":true}`},
+		{name: "verified", body: `{"iss":"https://idp.int.identitysandbox.gov/","sub":"subject","email":" USER@EXAMPLE.COM ","email_verified":true}`, valid: true},
+		{name: "missing verification", body: `{"iss":"https://idp.int.identitysandbox.gov/","sub":"subject","email":"user@example.com"}`},
+		{name: "false verification", body: `{"iss":"https://idp.int.identitysandbox.gov/","sub":"subject","email":"user@example.com","email_verified":false}`},
+		{name: "subject mismatch", body: `{"iss":"https://idp.int.identitysandbox.gov/","sub":"other","email":"user@example.com","email_verified":true}`},
 		{name: "issuer mismatch", body: `{"iss":"https://secure.login.gov","sub":"subject","email":"user@example.com","email_verified":true}`},
 		{name: "trailing data", body: `{} {}`},
 	} {
@@ -207,14 +207,36 @@ func TestLoginGovConfigurationBoundaries(t *testing.T) {
 		config options.Provider
 	}{
 		{name: "unapproved issuer", config: options.Provider{OIDCConfig: options.OIDCOptions{IssuerURL: "https://example.com"}}},
-		{name: "application keys", config: options.Provider{OIDCConfig: options.OIDCOptions{IssuerURL: "https://secure.login.gov", JwksURL: "https://app.example/keys"}}},
-		{name: "client secret", config: options.Provider{ClientSecret: "secret", OIDCConfig: options.OIDCOptions{IssuerURL: "https://secure.login.gov"}}},
+		{name: "application keys", config: options.Provider{OIDCConfig: options.OIDCOptions{IssuerURL: "https://secure.login.gov/", JwksURL: "https://app.example/keys"}}},
+		{name: "client secret", config: options.Provider{ClientSecret: "secret", OIDCConfig: options.OIDCOptions{IssuerURL: "https://secure.login.gov/"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := prepareLoginGovConfig(tc.config)
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestLoginGovCanonicalIssuerAndEndpointBase(t *testing.T) {
+	for _, issuer := range []string{"https://idp.int.identitysandbox.gov/", "https://secure.login.gov/"} {
+		base := strings.TrimSuffix(issuer, "/")
+		config, err := prepareLoginGovConfig(options.Provider{
+			OIDCConfig: options.OIDCOptions{IssuerURL: issuer, JwksURL: base + "/api/openid_connect/certs"},
+		})
+		require.NoError(t, err)
+		require.Equal(t, issuer, config.OIDCConfig.IssuerURL)
+		config.OIDCConfig.IssuerURL = base
+		_, err = prepareLoginGovConfig(config)
+		require.Error(t, err, "slash-free issuer must not bypass canonical matching")
+		config.OIDCConfig.IssuerURL = issuer
+		config.OIDCConfig.JwksURL = issuer + "/api/openid_connect/certs"
+		_, err = prepareLoginGovConfig(config)
+		require.Error(t, err, "double-slash JWKS must be rejected")
+	}
+	p, _ := loginGovTestProvider(t)
+	require.Equal(t, "/openid_connect/authorize", p.LoginURL.Path)
+	require.Equal(t, "/api/openid_connect/token", p.RedeemURL.Path)
+	require.Equal(t, "/api/openid_connect/userinfo", p.ProfileURL.Path)
 }
 
 // Use the maintained verifier with real RSA signatures, not mockJWKS, which

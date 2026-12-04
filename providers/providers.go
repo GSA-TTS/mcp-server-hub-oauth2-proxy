@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/sessions"
@@ -125,7 +126,7 @@ func newProviderDataFromConfig(providerConfig options.Provider) (*ProviderData, 
 		if pv.DiscoveryEnabled() {
 			// Use the discovered values rather than any specified values
 			endpoints := pv.Provider().Endpoints()
-			if providerConfig.Type == options.LoginGovProvider && endpoints.JWKsURL != providerConfig.OIDCConfig.IssuerURL+"/api/openid_connect/certs" {
+			if providerConfig.Type == options.LoginGovProvider && endpoints.JWKsURL != strings.TrimSuffix(providerConfig.OIDCConfig.IssuerURL, "/")+"/api/openid_connect/certs" {
 				return nil, errors.New("login.gov discovery returned an unexpected signing JWKS URL")
 			}
 			pkce := pv.Provider().PKCE()

@@ -39,13 +39,13 @@ var _ Provider = (*LoginGovProvider)(nil)
 
 func prepareLoginGovConfig(config options.Provider) (options.Provider, error) {
 	issuer := config.OIDCConfig.IssuerURL
-	if issuer != "https://idp.int.identitysandbox.gov" && issuer != "https://secure.login.gov" {
+	if issuer != "https://idp.int.identitysandbox.gov/" && issuer != "https://secure.login.gov/" {
 		return config, errors.New("login.gov requires an approved sandbox or production issuer")
 	}
 	if config.ClientSecret != "" || config.ClientSecretFile != "" || config.BackendLogoutURL != "" {
 		return config, errors.New("login.gov does not support client secrets or backend logout")
 	}
-	if config.OIDCConfig.JwksURL != "" && config.OIDCConfig.JwksURL != issuer+"/api/openid_connect/certs" {
+	if config.OIDCConfig.JwksURL != "" && config.OIDCConfig.JwksURL != strings.TrimSuffix(issuer, "/")+"/api/openid_connect/certs" {
 		return config, errors.New("login.gov JWKS must belong to the selected issuer")
 	}
 	if len(config.OIDCConfig.PublicKeyFiles) != 0 || len(config.OIDCConfig.ExtraAudiences) != 0 {
@@ -74,7 +74,7 @@ func NewLoginGovProvider(data *ProviderData, config options.Provider) (*LoginGov
 		{actual: data.RedeemURL, path: "/api/openid_connect/token"},
 		{actual: data.ProfileURL, path: "/api/openid_connect/userinfo"},
 	} {
-		if endpoint.actual == nil || endpoint.actual.String() != issuer+endpoint.path {
+		if endpoint.actual == nil || endpoint.actual.String() != strings.TrimSuffix(issuer, "/")+endpoint.path {
 			return nil, errors.New("login.gov discovery returned an unexpected endpoint")
 		}
 	}

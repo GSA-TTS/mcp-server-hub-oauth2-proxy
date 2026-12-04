@@ -756,7 +756,7 @@ func loginGovCallbackFixture(t *testing.T, mutate func(map[string]interface{}), 
 	require.NoError(t, err)
 	t.Cleanup(fixture.Close)
 	p, key := loginGovCallbackProvider(t)
-	issuer := "https://idp.int.identitysandbox.gov"
+	issuer := "https://idp.int.identitysandbox.gov/"
 	fixture.proxy.provider = p
 	fixture.proxy.Validator = func(email string) bool { return email == "callback@example.com" }
 	csrf, err := cookies.NewCSRF(fixture.proxy.CookieOptions, "")
@@ -796,9 +796,9 @@ func loginGovCallbackProvider(t *testing.T) (*providers.LoginGovProvider, *rsa.P
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	issuer := "https://idp.int.identitysandbox.gov"
+	issuer := "https://idp.int.identitysandbox.gov/"
 	endpoint := func(path string) *url.URL {
-		u, err := url.Parse(issuer + path)
+		u, err := url.Parse(strings.TrimSuffix(issuer, "/") + path)
 		require.NoError(t, err)
 		return u
 	}
