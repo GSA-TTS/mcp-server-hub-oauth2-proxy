@@ -57,12 +57,21 @@ FROM ${RUNTIME_IMAGE} AS runtime-base
 # Exact stable-branch fixes for the BusyBox/OpenSSL/zlib scan findings.
 # Keep APK signature verification enabled and use HTTPS repository transport.
 FROM runtime-base AS alpine-runtime
-RUN apk --no-cache --repositories-file /dev/null \
+ARG TARGETARCH
+# r35 is required for the BusyBox security fixes on every architecture.
+# Checked v3.24/main on 2026-12-18: x86_64/ppc64le/s390x publish r35;
+# aarch64/armhf/armv7 still publish vulnerable r32 and must fail closed.
+# Recheck all six indexes before updating; never fall back to vulnerable revisions.
+RUN case "${TARGETARCH}" in \
+        amd64|arm64|arm|ppc64le|s390x) busybox_version=1.37.0-r35 ;; \
+        *) echo "Unsupported Alpine target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    apk --no-cache --repositories-file /dev/null \
     --repository https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
     add --upgrade \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
-    ssl_client=1.37.0-r32 \
+    "busybox=${busybox_version}" \
+    "busybox-binsh=${busybox_version}" \
+    "ssl_client=${busybox_version}" \
     libcrypto3=3.5.10-r0 \
     libssl3=3.5.10-r0 \
     zlib=1.4-r0

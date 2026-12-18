@@ -719,6 +719,7 @@ func (p *OAuthProxy) SignIn(rw http.ResponseWriter, req *http.Request) {
 			p.ErrorPage(rw, req, http.StatusInternalServerError, err.Error())
 			return
 		}
+		// #nosec G710 -- AppDirector validates relative paths and allowed destinations before returning redirect.
 		http.Redirect(rw, req, redirect, http.StatusFound)
 	} else {
 		if p.SkipProviderButton {
@@ -786,6 +787,12 @@ func (p *OAuthProxy) SignOut(rw http.ResponseWriter, req *http.Request) {
 		}
 	}
 
+	// Token substitution can change a previously validated redirect's structure.
+	if !p.redirectValidator.IsValidRedirect(redirect) {
+		logger.Error("Rejecting invalid sign-out redirect after token substitution")
+		redirect = "/"
+	}
+
 	// Call backend logout before clearing the session so we still have the session
 	// (and id_token) available to invoke the provider's logout endpoint
 	p.backendLogout(rw, req)
@@ -797,6 +804,7 @@ func (p *OAuthProxy) SignOut(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// #nosec G710 -- Final destination is revalidated after token substitution; invalid redirects fall back to /.
 	http.Redirect(rw, req, redirect, http.StatusFound)
 }
 
@@ -892,6 +900,7 @@ func (p *OAuthProxy) doOAuthStart(rw http.ResponseWriter, req *http.Request, ove
 		p.ErrorPage(rw, req, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// #nosec G710 -- Provider constructs this from its trusted login URL with encoded query parameters, not request authority.
 	http.Redirect(rw, req, loginURL, http.StatusFound)
 }
 
@@ -997,6 +1006,7 @@ func (p *OAuthProxy) OAuthCallback(rw http.ResponseWriter, req *http.Request) {
 			p.ErrorPage(rw, req, http.StatusInternalServerError, err.Error())
 			return
 		}
+		// #nosec G710 -- Callback destination is validated above and falls back to / before session saving.
 		http.Redirect(rw, req, appRedirect, http.StatusFound)
 	} else {
 		logger.PrintAuthf(session.Email, req, logger.AuthFailure, "Invalid authentication via OAuth2: unauthorized")

@@ -342,7 +342,7 @@ type OIDCOptions struct {
 func providerDefaults() Providers {
 	providers := Providers{
 		{
-			Type: "google",
+			Type: GoogleProvider,
 			AzureConfig: AzureOptions{
 				Tenant: "common",
 			},

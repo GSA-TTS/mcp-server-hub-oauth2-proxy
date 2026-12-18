@@ -40,19 +40,18 @@
   customManagers: [
     {
       customType: "regex",
-      fileMatch: [
-        "^Makefile",
+      managerFilePatterns: [
+        "/^Makefile$/",
       ],
       matchStrings: [
-        "DOCKER_BUILD_RUNTIME_IMAGE_ALPINE\\s+?\\?= alpine:(?<currentValue>.*)\\s"
+        "DOCKER_BUILD_RUNTIME_IMAGE_ALPINE\\s+\\?=\\s+(?<depName>docker\\.io/library/alpine):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
-      depNameTemplate: "alpine",
       datasourceTemplate: "docker",
     },
     {
       customType: "regex",
-      fileMatch: [
-        "^Makefile",
+      managerFilePatterns: [
+        "/^Makefile$/",
       ],
       matchStrings: [
         "# renovate: datasource=(?<datasource>.*?) depName=(?<depName>.*?)\\s+?GOLANGCILINT_VERSION \\?= (?<currentValue>.*)\\s",
@@ -60,7 +59,7 @@
     },
     {
       customType: "regex",
-      fileMatch: ["(^|/)\\.github/workflows/[^/]+\\.ya?ml$"],
+      managerFilePatterns: ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
       matchStrings: [
         "# renovate: datasource=(?<datasource>.*?) depName=(?<depName>.*?)( versioning=(?<versioning>.*?))?\\s+?[\\w\\s-]*?version: (?<currentValue>.*)\\s",
         "# renovate: datasource=(?<datasource>.*?) depName=(?<depName>.*?)( versioning=(?<versioning>.*?))?\\s+?[\\w\\s]*?_VERSION: (?<currentValue>.*)\\s",

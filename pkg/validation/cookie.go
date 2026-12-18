@@ -39,6 +39,7 @@ func validateCookie(o options.Cookie) []string {
 func validateCookieName(name string) []string {
 	msgs := []string{}
 
+	// #nosec G124 -- Validation-only object for cookie name syntax; never emitted as a response cookie.
 	cookie := &http.Cookie{Name: name}
 	if cookie.String() == "" {
 		msgs = append(msgs, fmt.Sprintf("invalid cookie name: %q", name))

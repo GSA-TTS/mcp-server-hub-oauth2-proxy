@@ -41,7 +41,7 @@ var (
 	// Default Login URL for GitHub.
 	// Pre-parsed URL of https://github.org/login/oauth/authorize.
 	githubDefaultLoginURL = &url.URL{
-		Scheme: "https",
+		Scheme: httpsScheme,
 		Host:   "github.com",
 		Path:   "/login/oauth/authorize",
 	}
@@ -49,7 +49,7 @@ var (
 	// Default Redeem URL for GitHub.
 	// Pre-parsed URL of https://github.org/login/oauth/access_token.
 	githubDefaultRedeemURL = &url.URL{
-		Scheme: "https",
+		Scheme: httpsScheme,
 		Host:   "github.com",
 		Path:   "/login/oauth/access_token",
 	}
@@ -59,7 +59,7 @@ var (
 	// Other API requests are based off of this (eg to fetch users/groups).
 	// Pre-parsed URL of https://api.github.com/.
 	githubDefaultValidateURL = &url.URL{
-		Scheme: "https",
+		Scheme: httpsScheme,
 		Host:   "api.github.com",
 		Path:   "/",
 	}

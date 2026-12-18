@@ -194,6 +194,7 @@ func setupTLSConfig(opts options.RedisStoreOptions, opt *redis.Options) error {
 			opt.TLSConfig = &tls.Config{}
 		}
 
+		// #nosec G402 -- Explicit insecure Redis opt-in, default false; deployment must separately accept this risk.
 		opt.TLSConfig.InsecureSkipVerify = true
 	}
 

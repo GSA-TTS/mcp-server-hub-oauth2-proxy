@@ -19,6 +19,7 @@ type SourceHutProvider struct {
 var _ Provider = (*SourceHutProvider)(nil)
 
 const (
+	sourceHutDefaultHost  = "meta.sr.ht"
 	SourceHutProviderName = "SourceHut"
 	SourceHutDefaultScope = "meta.sr.ht/PROFILE:RO"
 )
@@ -27,32 +28,32 @@ var (
 	// Default Login URL for SourceHut.
 	// Pre-parsed URL of https://meta.sr.ht/oauth2/authorize.
 	SourceHutDefaultLoginURL = &url.URL{
-		Scheme: "https",
-		Host:   "meta.sr.ht",
+		Scheme: httpsScheme,
+		Host:   sourceHutDefaultHost,
 		Path:   "/oauth2/authorize",
 	}
 
 	// Default Redeem URL for SourceHut.
 	// Pre-parsed URL of https://meta.sr.ht/oauth2/access-token.
 	SourceHutDefaultRedeemURL = &url.URL{
-		Scheme: "https",
-		Host:   "meta.sr.ht",
+		Scheme: httpsScheme,
+		Host:   sourceHutDefaultHost,
 		Path:   "/oauth2/access-token",
 	}
 
 	// Default Profile URL for SourceHut.
 	// Pre-parsed URL of https://meta.sr.ht/query.
 	SourceHutDefaultProfileURL = &url.URL{
-		Scheme: "https",
-		Host:   "meta.sr.ht",
+		Scheme: httpsScheme,
+		Host:   sourceHutDefaultHost,
 		Path:   "/query",
 	}
 
 	// Default Validation URL for SourceHut.
 	// Pre-parsed URL of https://meta.sr.ht/profile.
 	SourceHutDefaultValidateURL = &url.URL{
-		Scheme: "https",
-		Host:   "meta.sr.ht",
+		Scheme: httpsScheme,
+		Host:   sourceHutDefaultHost,
 		Path:   "/profile",
 	}
 )

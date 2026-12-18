@@ -1,11 +1,17 @@
 package upstream
 
 import (
+	"bufio"
 	"crypto"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/gorilla/mux"
 
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/options"
@@ -14,6 +20,39 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+func TestTrailingSlashRedirectUntrustedTargets(t *testing.T) {
+	for _, target := range []string{"/public?next=https://attacker.invalid", "//attacker.invalid/public", "http://attacker.invalid/public"} {
+		t.Run(target, func(t *testing.T) {
+			router := mux.NewRouter()
+			router.PathPrefix("/public/").HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+			if err := registerTrailingSlashHandler(router); err != nil {
+				t.Fatal(err)
+			}
+			req, err := http.ReadRequest(bufio.NewReader(strings.NewReader(
+				"GET " + target + " HTTP/1.1\r\nHost: proxy.example\r\n\r\n")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-Forwarded-Host", "attacker.invalid")
+			rw := httptest.NewRecorder()
+			router.ServeHTTP(rw, req)
+			if rw.Code < 300 || rw.Code >= 400 {
+				if target != "//attacker.invalid/public" || rw.Header().Get("Location") != "" {
+					t.Fatalf("expected trailing-slash redirect, status=%d location=%q", rw.Code, rw.Header().Get("Location"))
+				}
+				return // Rejection or no matching route must not emit a redirect.
+			}
+			location, err := url.Parse(rw.Header().Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if location.Host != "" && location.Host != req.Host {
+				t.Fatalf("redirect escaped request authority: %q", location.String())
+			}
+		})
+	}
+}
 
 var _ = Describe("Proxy Suite", func() {
 	type proxyTableInput struct {

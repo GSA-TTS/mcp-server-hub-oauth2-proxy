@@ -3,13 +3,39 @@ package middleware
 import (
 	"crypto/tls"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"testing"
 
 	middlewareapi "github.com/oauth2-proxy/oauth2-proxy/v7/pkg/apis/middleware"
 	"github.com/oauth2-proxy/oauth2-proxy/v7/pkg/ip"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+func TestHTTPSRedirectUntrustedTargets(t *testing.T) {
+	for _, target := range []string{"/public?next=https://attacker.invalid", "//attacker.invalid/public", "/%2f%2fattacker.invalid/public"} {
+		t.Run(target, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			req.Host = "proxy.example"
+			req.Header.Set("X-Forwarded-Host", "attacker.invalid")
+			req.Header.Set("X-Forwarded-Proto", "https")
+			rw := httptest.NewRecorder()
+			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("untrusted forwarded proto bypassed HTTPS redirect")
+			})
+			NewRedirectToHTTPS("443")(next).ServeHTTP(rw, req)
+			location, err := url.Parse(rw.Header().Get("Location"))
+			if err != nil || rw.Code != http.StatusPermanentRedirect {
+				t.Fatalf("expected HTTPS redirect, status=%d location=%q error=%v", rw.Code, rw.Header().Get("Location"), err)
+			}
+			if location.Scheme != "https" || location.Host != "proxy.example" {
+				t.Fatalf("redirect escaped request authority: %q", location.String())
+			}
+		})
+	}
+}
 
 var _ = Describe("RedirectToHTTPS suite", func() {
 	const httpsPort = "8443"
