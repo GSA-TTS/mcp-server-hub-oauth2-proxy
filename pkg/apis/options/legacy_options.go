@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/pflag"
 )
 
+const legacyUserClaim = "user"
+
 type LegacyOptions struct {
 	// Legacy options related to upstream servers
 	LegacyUpstreams LegacyUpstreams `cfg:",squash"`
@@ -51,12 +53,12 @@ func NewLegacyOptions() *LegacyOptions {
 		},
 
 		LegacyProvider: LegacyProvider{
-			ProviderType:           "google",
+			ProviderType:           string(GoogleProvider),
 			AzureTenant:            "common",
 			ApprovalPrompt:         "force",
-			UserIDClaim:            "email",
-			OIDCEmailClaim:         "email",
-			OIDCGroupsClaim:        "groups",
+			UserIDClaim:            OIDCEmailClaim,
+			OIDCEmailClaim:         OIDCEmailClaim,
+			OIDCGroupsClaim:        OIDCGroupsClaim,
 			OIDCAudienceClaims:     []string{"aud"},
 			OIDCExtraAudiences:     []string{},
 			OIDCEnabledSigningAlgs: []string{},
@@ -284,9 +286,9 @@ func (l *LegacyHeaders) getResponseHeaders() []Header {
 }
 
 func getBasicAuthHeader(preferEmailToUser bool, basicAuthPassword string) Header {
-	claim := "user"
+	claim := legacyUserClaim
 	if preferEmailToUser {
-		claim = "email"
+		claim = OIDCEmailClaim
 	}
 
 	return Header{
@@ -314,7 +316,7 @@ func getPassUserHeaders(preferEmailToUser bool) []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "groups",
+						Claim: OIDCGroupsClaim,
 					},
 				},
 			},
@@ -329,7 +331,7 @@ func getPassUserHeaders(preferEmailToUser bool) []Header {
 				Values: []HeaderValue{
 					{
 						ClaimSource: &ClaimSource{
-							Claim: "email",
+							Claim: OIDCEmailClaim,
 						},
 					},
 				},
@@ -344,7 +346,7 @@ func getPassUserHeaders(preferEmailToUser bool) []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "user",
+						Claim: legacyUserClaim,
 					},
 				},
 			},
@@ -355,7 +357,7 @@ func getPassUserHeaders(preferEmailToUser bool) []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "email",
+						Claim: OIDCEmailClaim,
 					},
 				},
 			},
@@ -414,7 +416,7 @@ func getXAuthRequestHeaders() []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "user",
+						Claim: legacyUserClaim,
 					},
 				},
 			},
@@ -425,7 +427,7 @@ func getXAuthRequestHeaders() []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "email",
+						Claim: OIDCEmailClaim,
 					},
 				},
 			},
@@ -447,7 +449,7 @@ func getXAuthRequestHeaders() []Header {
 			Values: []HeaderValue{
 				{
 					ClaimSource: &ClaimSource{
-						Claim: "groups",
+						Claim: OIDCGroupsClaim,
 					},
 				},
 			},

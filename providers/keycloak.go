@@ -18,6 +18,7 @@ type KeycloakProvider struct {
 var _ Provider = (*KeycloakProvider)(nil)
 
 const (
+	keycloakDefaultHost  = "keycloak.org"
 	keycloakProviderName = "Keycloak"
 	keycloakDefaultScope = "api"
 )
@@ -26,24 +27,24 @@ var (
 	// Default Login URL for Keycloak.
 	// Pre-parsed URL of https://keycloak.org/oauth/authorize.
 	keycloakDefaultLoginURL = &url.URL{
-		Scheme: "https",
-		Host:   "keycloak.org",
+		Scheme: httpsScheme,
+		Host:   keycloakDefaultHost,
 		Path:   "/oauth/authorize",
 	}
 
 	// Default Redeem URL for Keycloak.
 	// Pre-parsed URL of ttps://keycloak.org/oauth/token.
 	keycloakDefaultRedeemURL = &url.URL{
-		Scheme: "https",
-		Host:   "keycloak.org",
+		Scheme: httpsScheme,
+		Host:   keycloakDefaultHost,
 		Path:   "/oauth/token",
 	}
 
 	// Default Validation URL for Keycloak.
 	// Pre-parsed URL of https://keycloak.org/api/v3/user.
 	keycloakDefaultValidateURL = &url.URL{
-		Scheme: "https",
-		Host:   "keycloak.org",
+		Scheme: httpsScheme,
+		Host:   keycloakDefaultHost,
 		Path:   "/api/v3/user",
 	}
 )

@@ -153,6 +153,7 @@ func registerTrailingSlashHandler(serveMux *mux.Router) error {
 		if redirect.RawPath != "" {
 			redirect.RawPath += "/"
 		}
+		// #nosec G710 -- Appends a slash to the parsed request URL without changing its authority; adversarial tests cover this.
 		http.Redirect(rw, req, redirect.String(), http.StatusMovedPermanently)
 	})).GetError()
 }

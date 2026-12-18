@@ -51,6 +51,7 @@ func redirectToHTTPS(httpsPort string, next http.Handler) http.Handler {
 			targetURL.Host = net.JoinHostPort(host, httpsPort)
 		}
 
+		// #nosec G710 -- HTTPS upgrade retains request authority; forwarded headers require trusted-proxy provenance.
 		http.Redirect(rw, req, targetURL.String(), http.StatusPermanentRedirect)
 	})
 }

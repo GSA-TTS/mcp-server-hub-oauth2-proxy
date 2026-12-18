@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - obot
     paths-ignore:
       - '.devcontainer/**'
       - '.vscode/**'
@@ -13,6 +14,7 @@ on:
     # The branches below must be a subset of the branches above
     branches:
       - master
+      - obot
     paths-ignore:
       - '.devcontainer/**'
       - '.vscode/**'
@@ -21,6 +23,10 @@ on:
   schedule:
     - cron: '0 15 * * 2'
       
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   CodeQL-Build:
 

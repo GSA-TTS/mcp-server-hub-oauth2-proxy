@@ -4910,3 +4910,60 @@ func TestIdTokenPlaceholderInSignOut(t *testing.T) {
 
 	assert.Equal(t, "https://my-oidc-provider.example.com/sign_out_page?id_token_hint=eYjjjjjj.vvvv.ddd&post_logout_redirect_uri=https://my-app.example.com/", newLocation)
 }
+
+func TestSignOutFinalRedirectSafety(t *testing.T) {
+	const allowedHost = "logout.example.com"
+	const jwtToken = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature"
+	cases := []struct {
+		name     string
+		redirect string
+		token    string
+		session  bool
+	}{
+		{name: "allowed query substitution", redirect: "https://logout.example.com/logout?id_token_hint={id_token}", token: jwtToken, session: true},
+		{name: "unapproved destination", redirect: "https://attacker.invalid/logout?id_token_hint={id_token}", token: jwtToken, session: true},
+		{name: "hostname placeholder", redirect: "https://{id_token}/logout", token: "attacker.invalid", session: true},
+		{name: "port placeholder", redirect: "https://logout.example.com:{id_token}/logout", token: "8443", session: true},
+		{name: "userinfo placeholder", redirect: "https://{id_token}@logout.example.com/logout", token: jwtToken, session: true},
+		{name: "relative JWT path", redirect: "/{id_token}", token: jwtToken, session: true},
+		{name: "defensive non-JWT leading slash", redirect: "/{id_token}", token: "/attacker.invalid", session: true},
+		{name: "missing session", redirect: "/{id_token}"},
+		{name: "empty token", redirect: "/{id_token}", session: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := baseTestOptions()
+			opts.WhitelistDomains = []string{allowedHost}
+			if err := validation.Validate(opts); err != nil {
+				t.Fatal(err)
+			}
+			proxy, err := NewOAuthProxy(opts, func(string) bool { return true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodGet, "/oauth2/sign_out?rd="+url.QueryEscape(tc.redirect), nil)
+			scope := &middlewareapi.RequestScope{}
+			if tc.session {
+				created := time.Now()
+				scope.Session = &sessions.SessionState{User: "synthetic-user", IDToken: tc.token, CreatedAt: &created}
+			}
+			req = middlewareapi.AddRequestScope(req, scope)
+			rw := httptest.NewRecorder()
+			proxy.SignOut(rw, req)
+			location := rw.Header().Get("Location")
+			if rw.Code != http.StatusFound || location == "" {
+				t.Fatalf("expected redirect, status=%d location=%q", rw.Code, location)
+			}
+			final, err := url.Parse(location)
+			if err != nil {
+				t.Fatalf("invalid final Location %q: %v", location, err)
+			}
+			if final.Host != "" && (final.Scheme != "https" || final.Host != allowedHost) {
+				t.Fatalf("final redirect escaped allowed destination: %q", location)
+			}
+			if tc.name == "allowed query substitution" && final.Query().Get("id_token_hint") != jwtToken {
+				t.Fatalf("valid substitution changed: %q", location)
+			}
+		})
+	}
+}

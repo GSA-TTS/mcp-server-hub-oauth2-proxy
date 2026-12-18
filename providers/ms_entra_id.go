@@ -37,7 +37,7 @@ const (
 
 var (
 	microsoftGraphURL = &url.URL{
-		Scheme: "https",
+		Scheme: httpsScheme,
 		Host:   "graph.microsoft.com",
 		Path:   "/v1.0/me",
 	}

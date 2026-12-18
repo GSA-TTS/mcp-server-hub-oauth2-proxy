@@ -37,8 +37,19 @@ jobs:
 
     # Fails only on vulnerabilities reachable from our code.
     - name: Run govulncheck
+      shell: bash
       run: |
-        go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        set -o pipefail
+        go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -show verbose ./... 2>&1 | tee govulncheck-results.txt
+
+    - name: Retain govulncheck report
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: govulncheck-results
+        path: govulncheck-results.txt
+        if-no-files-found: warn
+        retention-days: 14
 
   image-scan:
     runs-on: ubuntu-latest
@@ -51,6 +62,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Build image
+      id: build
       run: |
         args=(REGISTRY=local REPOSITORY=oauth2-proxy VERSION=scan)
         target=build-docker-local
@@ -60,13 +72,37 @@ jobs:
         fi
         make "${target}" "${args[@]}"
 
-    - name: Run Trivy vulnerability scanner
+    # Retain all severities and unfixed findings without weakening the gate below.
+    - name: Generate complete Trivy report
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        scan-type: 'image'
+        image-ref: 'local/oauth2-proxy:scan-local'
+        severity: 'UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL'
+        ignore-unfixed: 'false'
+        hide-progress: 'true'
+        format: 'json'
+        output: 'trivy-results.json'
+        exit-code: '0'
+
+    - name: Run Trivy vulnerability gate
+      # Report generation errors must not skip the blocking check of a built image.
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         scan-type: 'image'
         image-ref: 'local/oauth2-proxy:scan-local'
         severity: 'CRITICAL,HIGH'
-        ignore-unfixed: true
-        hide-progress: true
+        ignore-unfixed: 'true'
+        hide-progress: 'true'
         format: 'table'
         exit-code: '1'
+
+    - name: Retain Trivy report
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: trivy-results-${{ matrix.flavour }}
+        path: trivy-results.json
+        if-no-files-found: warn
+        retention-days: 14

@@ -192,6 +192,7 @@ func splitCookie(c *http.Cookie) []*http.Cookie {
 	valueBytes := []byte(c.Value)
 	count := 0
 	for len(valueBytes) > 0 {
+		// #nosec G124 -- copyCookie preserves Secure/HttpOnly/SameSite; splitting changes only name and value.
 		newCookie := copyCookie(c)
 		newCookie.Name = splitCookieName(c.Name, count)
 		count++
@@ -256,6 +257,7 @@ func joinCookies(cookies []*http.Cookie, cookieName string) (*http.Cookie, error
 	if len(cookies) == 1 {
 		return cookies[0], nil
 	}
+	// #nosec G124 -- Reconstructs an incoming Cookie header for validation, not a browser Set-Cookie response.
 	c := copyCookie(cookies[0])
 	for i := 1; i < len(cookies); i++ {
 		c.Value += cookies[i].Value
@@ -265,6 +267,7 @@ func joinCookies(cookies []*http.Cookie, cookieName string) (*http.Cookie, error
 }
 
 func copyCookie(c *http.Cookie) *http.Cookie {
+	// #nosec G124 -- Copies source security attributes explicitly; it does not select or weaken their values.
 	return &http.Cookie{
 		Name:       c.Name,
 		Value:      c.Value,

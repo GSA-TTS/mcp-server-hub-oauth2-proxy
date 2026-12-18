@@ -35,6 +35,7 @@ func MakeCookieFromOptions(req *http.Request, opts *CookieOptions) *http.Cookie 
 		domain = opts.Domains[len(opts.Domains)-1]
 	}
 
+	// #nosec G124 -- Attributes come from cookie options; Secure/HttpOnly default true, SameSite is configurable.
 	c := &http.Cookie{
 		Name:     opts.Name,
 		Value:    opts.Value,
