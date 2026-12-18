@@ -123,7 +123,9 @@ jobs:
     - name: Docker Build
       if: (!startsWith(github.head_ref, 'release'))
       run: |
-        make build-docker
+        # This fork deploys on AMD64; ARM Alpine remains fail-closed until patched APKs are available.
+        # Keep the default multi-architecture distroless build and all security gates.
+        make build-docker DOCKER_BUILD_PLATFORM_ALPINE=linux/amd64
 
     # For release testing
     - name: Docker Build All
